@@ -13,7 +13,10 @@
   }
 
   function headers(extra) {
-    var h = { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" };
+    var h = { apikey: KEY, "Content-Type": "application/json" };
+    // Las llaves nuevas (sb_publishable_...) no son JWT: solo van en "apikey".
+    // Las llaves anon antiguas (eyJ...) sí se mandan también como Bearer.
+    if (KEY.indexOf("eyJ") === 0) h.Authorization = "Bearer " + KEY;
     for (var k in extra) h[k] = extra[k];
     return h;
   }

@@ -3,6 +3,6 @@
 //  Supabase > tu proyecto > Project Settings > API
 // ============================================================
 window.TVS_CONFIG = {
-  SUPABASE_URL: "https://TU-PROYECTO.supabase.co",
-  SUPABASE_ANON_KEY: "PEGA_AQUI_TU_ANON_PUBLIC_KEY"
+  SUPABASE_URL: "https://jhnibvlswjcpyhfsgsla.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_B-SKB04MFWbLZ159euANvg_Sw3fnZlV"
 };
