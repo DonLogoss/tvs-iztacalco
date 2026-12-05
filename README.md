@@ -28,6 +28,18 @@ git push -u origin main
 Google Sites → **Insertar → Incorporar → Por URL** → pega la dirección de GitHub Pages.
 (No pegues el código de `index.html`: es muy grande y Google Sites lo bloquea.)
 
+## Inventario con Excel
+En **Inventario Refacciones**:
+- **Plantilla .XLSX** – archivo vacío con la hoja «Inventario» (con formato listo) y la hoja «Instrucciones».
+- **Descargar inventario** – tu inventario actual en el mismo formato, para editarlo en Excel.
+- **Cargar Excel** (solo Administrador) – acepta .xlsx (Excel, Google Sheets, LibreOffice) y .csv.
+  Antes de guardar muestra una revisión: nuevos, actualizados, sin cambios y errores por fila.
+  El CODIGO es la llave: si existe se actualiza, si no se crea. Las celdas vacías no borran datos y
+  las filas iguales no se tocan, así que el mismo archivo se puede cargar varias veces sin duplicar.
+
+Columnas: `CONCEPTO PRODUCTO | CODIGO | PIEZAS | UBICACIÓN | MONTO PUBLICO` y, opcionales,
+`CATEGORÍA | COSTO | STOCK MÍNIMO | PROVEEDOR`. También se aceptan archivos con solo las 5 primeras.
+
 ## 4. WhatsApp Auto IA (redactar con la IA de Meta y enviar)
 En el módulo **WhatsApp Auto IA** el vendedor:
 1. Elige al cliente (busca en CRM / Prospectos y en Postventa) o escribe nombre y número.
@@ -99,6 +111,7 @@ Recomendaciones:
 - `config.js` – URL y llave de Supabase (**editar**)
 - `supabase-api.js` – adaptador que sustituye el servidor de Meta AI por Supabase
 - `supabase.sql` – crea la tabla en Supabase
+- `inventario-excel.js` – plantilla, descarga y carga de inventario en Excel
 - `whatsapp-ia.js` – módulo WhatsApp Auto IA (pantalla, asesor integrado y envío por WhatsApp)
 - `supabase/functions/whatsapp-ia/index.ts` – función segura que llama a la IA de Meta
 - `plantilla_refacciones.csv` – plantilla para importar inventario
