@@ -38,7 +38,34 @@ create policy "tvs_sin_usuarios_viejos" on public.records
   as restrictive for all to authenticated
   using (collection <> 'usuarios') with check (collection <> 'usuarios');
 
--- 5) Borrar los usuarios viejos con sus contraseñas.
+-- 5) Lista de usuarios y roles (solo lectura) para la sección "Usuarios y Roles".
+-- Devuelve nombre, correo, rol y último acceso; nunca contraseñas.
+-- Solo responde a usuarios con sesión y rol asignado.
+create or replace function public.tvs_usuarios()
+returns table (id uuid, email text, nombre text, rol text, estado text,
+               ultimo_acceso timestamptz, creado timestamptz)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select u.id,
+         u.email::text,
+         coalesce(u.raw_app_meta_data ->> 'nombre', split_part(u.email::text, '@', 1)),
+         u.raw_app_meta_data ->> 'rol',
+         case when u.banned_until is not null and u.banned_until > now() then 'Inactivo' else 'Activo' end,
+         u.last_sign_in_at,
+         u.created_at
+  from auth.users u
+  where u.deleted_at is null
+    and u.raw_app_meta_data ->> 'rol' is not null
+    and ((select auth.jwt()) -> 'app_metadata' ->> 'rol') is not null
+  order by u.created_at;
+$$;
+revoke all on function public.tvs_usuarios() from public, anon;
+grant execute on function public.tvs_usuarios() to authenticated;
+
+-- 6) Borrar los usuarios viejos con sus contraseñas.
 --    NO SE PUEDE DESHACER. Quita los dos guiones de la línea de abajo
 --    cuando estés seguro y vuelve a ejecutar.
 -- delete from public.records where collection = 'usuarios';

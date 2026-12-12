@@ -203,6 +203,28 @@
         });
         return { id: args.id, deleted: true };
       }
+      case "usuarios.list": {
+        // Lista de solo lectura (nombre, correo, rol) desde Supabase Auth.
+        // La función tvs_usuarios() está en seguridad.sql; nunca devuelve contraseñas.
+        var us = await call(URL_BASE + "/rest/v1/rpc/tvs_usuarios", {
+          method: "POST", headers: headers(token), body: "{}"
+        });
+        return (us || []).map(function (u) {
+          var email = u.email || "";
+          return {
+            id: u.id, collection: "usuarios", created_at: u.creado, updated_at: u.creado, version: 1,
+            value: {
+              nombre: u.nombre || nombreDesdeCorreo(email) || "Usuario",
+              username: nombreDesdeCorreo(email),
+              email: email,
+              rol: u.rol || "",
+              estado: u.estado || "Activo",
+              ultimoAcceso: u.ultimo_acceso || null,
+              creadoEn: u.creado || null
+            }
+          };
+        });
+      }
       default:
         throw new Error("Acción no soportada: " + action);
     }

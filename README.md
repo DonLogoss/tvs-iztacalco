@@ -97,6 +97,9 @@ guarda Supabase cifradas (hash); la página nunca las ve ni las guarda.
    ```
    Un usuario sin rol no puede entrar ni leer datos.
 
+En la página, la sección **Usuarios y Roles** muestra a todos los empleados la lista de usuarios con su
+rol (solo consulta, sin contraseñas). Los datos salen de la función `tvs_usuarios()` de `seguridad.sql`.
+
 **Quitar el acceso:** en Authentication → Users, abre el usuario y usa *Ban user* o *Delete user*.
 **Cambiar contraseña:** en el mismo menú, *Send password recovery* o *Reset password*.
 
