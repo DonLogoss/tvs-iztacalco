@@ -24,12 +24,32 @@ drop trigger if exists records_touch on public.records;
 create trigger records_touch before update on public.records
   for each row execute function public.records_touch();
 
--- El programa hace el login en el navegador, así que la página necesita
--- leer/escribir con la llave pública (anon). Ver advertencia en README.md.
+-- Seguridad: solo usuarios con sesión (Supabase Auth) y con rol asignado
+-- pueden leer o escribir. La llave pública sola ya no da acceso.
+-- (Mismo contenido que seguridad.sql.)
 alter table public.records enable row level security;
 
 drop policy if exists "tvs_anon_all" on public.records;
-create policy "tvs_anon_all" on public.records
-  for all to anon using (true) with check (true);
+revoke all on public.records from anon;
 
-grant select, insert, update, delete on public.records to anon;
+drop policy if exists "tvs_usuarios_con_rol" on public.records;
+create policy "tvs_usuarios_con_rol" on public.records
+  for all to authenticated
+  using (((select auth.jwt()) -> 'app_metadata' ->> 'rol') is not null)
+  with check (((select auth.jwt()) -> 'app_metadata' ->> 'rol') is not null);
+grant select, insert, update, delete on public.records to authenticated;
+
+drop policy if exists "tvs_auditoria_sin_editar" on public.records;
+create policy "tvs_auditoria_sin_editar" on public.records
+  as restrictive for update to authenticated
+  using (collection <> 'auditoria') with check (collection <> 'auditoria');
+
+drop policy if exists "tvs_auditoria_sin_borrar" on public.records;
+create policy "tvs_auditoria_sin_borrar" on public.records
+  as restrictive for delete to authenticated
+  using (collection <> 'auditoria');
+
+drop policy if exists "tvs_sin_usuarios_viejos" on public.records;
+create policy "tvs_sin_usuarios_viejos" on public.records
+  as restrictive for all to authenticated
+  using (collection <> 'usuarios') with check (collection <> 'usuarios');

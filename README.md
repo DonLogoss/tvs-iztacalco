@@ -10,8 +10,7 @@ Datos compartidos en **Supabase**, página publicada en **GitHub Pages** (y opci
    - **Project URL** (ej. `https://abcd1234.supabase.co`)
    - **anon public** key
 4. Abre `config.js` y pega esos dos valores.
-
-La primera vez que alguien abra el sistema se crean solos los productos de ejemplo y los usuarios iniciales.
+5. Crea los usuarios en **Authentication → Users** (ver la sección *Usuarios*).
 
 ## 2. Publicar en GitHub Pages
 1. Crea un repositorio en https://github.com/new (ej. `tvs-iztacalco`).
@@ -64,10 +63,9 @@ la función segura `whatsapp-ia`, que es la que habla con la IA.
 2. **Publicar la función:** Supabase → tu proyecto → **Edge Functions → Deploy a new function → Via Editor**.
    Nombre: `whatsapp-ia`. Borra el código de ejemplo, pega todo el contenido de
    `supabase/functions/whatsapp-ia/index.ts` y pulsa **Deploy**.
-   *(Con la terminal: `supabase functions deploy whatsapp-ia --no-verify-jwt --project-ref jhnibvlswjcpyhfsgsla`)*
-3. **Desactivar la verificación JWT:** en la función `whatsapp-ia` → **Details / Settings**, apaga
-   *Verify JWT* (o *Enforce JWT verification*) y guarda. Es necesario porque la página usa la llave
-   `sb_publishable_…`, que no es un JWT.
+   *(Con la terminal: `supabase functions deploy whatsapp-ia --project-ref jhnibvlswjcpyhfsgsla`)*
+3. **Verificación:** la función solo responde a usuarios con sesión iniciada en la página y con rol
+   asignado; lo comprueba ella misma, así que *Verify JWT* puede quedar activado o desactivado.
 4. **Guardar la llave:** Edge Functions → **Secrets** → *Add new secret*: nombre `MODEL_API_KEY`, valor = tu llave de Meta.
 5. **Probar:** abre WhatsApp Auto IA y pulsa *Redactar*. Arriba debe decir **"IA de Meta conectada · muse-spark-1.3"**.
    Si no, el aviso amarillo dice qué falta.
@@ -84,33 +82,41 @@ Privacidad: a la IA solo se envían el nombre del cliente, la idea y datos del c
 **nunca el teléfono**. Se usa el modelo estándar; no cambies a la versión `-contributor`: es más barata,
 pero Meta puede usar esos mensajes para entrenar.
 
-## Usuarios iniciales
-| Usuario | Rol |
-|---|---|
-| admin | Administrador |
-| vendedor1, vendedor2 | Vendedor |
-| postventa1 | Postventa |
-| cajero1 | Cajero |
+## Usuarios
+El acceso usa **Supabase Auth**: cada persona entra con su **correo y contraseña**. Las contraseñas las
+guarda Supabase cifradas (hash); la página nunca las ve ni las guarda.
 
-Contraseñas iniciales: `admin123` (admin) y `tvs123` (los demás).
-**Cámbialas todas en el módulo Usuarios en cuanto el sistema esté en línea.**
+**Agregar un usuario**
+1. Supabase → **Authentication → Users → Add user → Create new user**.
+2. Escribe el correo y una contraseña, deja marcado **Auto confirm user** y pulsa **Create user**.
+3. Asígnale su rol en **SQL Editor** (roles: `Administrador`, `Vendedor`, `Cajero`, `Postventa`):
+   ```sql
+   update auth.users
+   set raw_app_meta_data = raw_app_meta_data || '{"rol":"Vendedor","nombre":"Nombre a mostrar"}'::jsonb
+   where email = 'correo@ejemplo.com';
+   ```
+   Un usuario sin rol no puede entrar ni leer datos.
 
-## ⚠ Seguridad – léelo
-El programa (generado originalmente con Meta AI) valida el login **en el navegador**. Por eso la
-llave `anon` de Supabase en `config.js` permite leer y escribir la tabla `records`, incluidas las
-contraseñas de los usuarios. Una persona con conocimientos técnicos que abra la página podría verlas.
+**Quitar el acceso:** en Authentication → Users, abre el usuario y usa *Ban user* o *Delete user*.
+**Cambiar contraseña:** en el mismo menú, *Send password recovery* o *Reset password*.
 
-Recomendaciones:
-- No reutilices aquí contraseñas de correo, banco, etc.
-- No compartas el enlace fuera del equipo.
-- Si se necesita seguridad real, el siguiente paso es migrar el login a **Supabase Auth** con
-  políticas RLS por rol (requiere modificar el programa).
+En **Authentication → Sign In / Providers** debe estar **desactivado** *Allow new users to sign up*,
+para que nadie pueda crearse una cuenta por su cuenta.
+
+## Seguridad
+- La tabla `records` tiene reglas RLS (`seguridad.sql`): sin sesión no se puede leer ni escribir nada,
+  la auditoría no se puede editar ni borrar y la colección vieja `usuarios` queda bloqueada.
+- La llave `sb_publishable_…` de `config.js` es pública por diseño; lo que protege los datos son las reglas RLS.
+- Nunca pongas en este repositorio la llave `service_role` / `sb_secret_…` ni contraseñas.
+- Todos los usuarios con rol pueden ver todos los datos; los permisos por rol de cada módulo se aplican en la
+  pantalla. Si se necesita, el siguiente paso es limitar en RLS qué colecciones ve cada rol.
 
 ## Archivos
 - `index.html` – el sistema
 - `config.js` – URL y llave de Supabase (**editar**)
 - `supabase-api.js` – adaptador que sustituye el servidor de Meta AI por Supabase
-- `supabase.sql` – crea la tabla en Supabase
+- `supabase.sql` – crea la tabla en Supabase (incluye las reglas de seguridad)
+- `seguridad.sql` – solo las reglas de seguridad, para un proyecto que ya existe
 - `inventario-excel.js` – plantilla, descarga y carga de inventario en Excel
 - `whatsapp-ia.js` – módulo WhatsApp Auto IA (pantalla, asesor integrado y envío por WhatsApp)
 - `supabase/functions/whatsapp-ia/index.ts` – función segura que llama a la IA de Meta

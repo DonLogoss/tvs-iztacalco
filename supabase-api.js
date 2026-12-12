@@ -1,22 +1,134 @@
 // Adaptador: reemplaza el servidor de Meta AI ("actions") por Supabase.
 // Implementa records.list / records.create / records.replace / records.delete
 // con la misma forma de respuesta que esperaba el programa original.
+//
+// Inicio de sesión: usa Supabase Auth (window.TVS_AUTH). Cada petición a la
+// base de datos lleva la sesión del usuario ("Authorization: Bearer ..."),
+// así las reglas RLS de Supabase saben quién está conectado.
+// La sesión vive solo en memoria: al recargar la página hay que volver a entrar.
 (function () {
   var cfg = window.TVS_CONFIG || {};
-  var BASE = (cfg.SUPABASE_URL || "").replace(/\/+$/, "") + "/rest/v1/records";
+  var URL_BASE = (cfg.SUPABASE_URL || "").replace(/\/+$/, "");
+  var BASE = URL_BASE + "/rest/v1/records";
+  var AUTH = URL_BASE + "/auth/v1";
   var KEY = cfg.SUPABASE_ANON_KEY || "";
   var PAGE = 100;
 
   function configured() {
-    return /^https:\/\/.+\.supabase\.co$/.test((cfg.SUPABASE_URL || "").replace(/\/+$/, "")) &&
+    return /^https:\/\/.+\.supabase\.co$/.test(URL_BASE) &&
       KEY && KEY.indexOf("PEGA_AQUI") === -1;
   }
 
-  function headers(extra) {
+  // ---------------- Sesión (Supabase Auth) ----------------
+  var session = null;      // { access_token, refresh_token, expires_at (ms), user }
+  var refreshTimer = null;
+  var refreshing = null;
+
+  async function authCall(path, body, token) {
     var h = { apikey: KEY, "Content-Type": "application/json" };
-    // Las llaves nuevas (sb_publishable_...) no son JWT: solo van en "apikey".
-    // Las llaves anon antiguas (eyJ...) sí se mandan también como Bearer.
-    if (KEY.indexOf("eyJ") === 0) h.Authorization = "Bearer " + KEY;
+    if (token) h.Authorization = "Bearer " + token;
+    var r = await fetch(AUTH + path, {
+      method: "POST", headers: h, body: body ? JSON.stringify(body) : undefined
+    });
+    var text = await r.text();
+    var data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    return { ok: r.ok, status: r.status, data: data };
+  }
+
+  function setSession(d) {
+    var segundos = Number(d.expires_in) || 3600;
+    session = {
+      access_token: d.access_token,
+      refresh_token: d.refresh_token,
+      expires_at: Date.now() + segundos * 1000,
+      user: d.user || (session && session.user) || null
+    };
+    clearTimeout(refreshTimer);
+    // Renovar 2 minutos antes de que caduque.
+    refreshTimer = setTimeout(function () { refresh(); }, Math.max(10000, segundos * 1000 - 120000));
+  }
+
+  function clearSession() {
+    session = null;
+    clearTimeout(refreshTimer);
+  }
+
+  function refresh() {
+    if (!session) return Promise.resolve(false);
+    if (refreshing) return refreshing;
+    var rt = session.refresh_token;
+    refreshing = authCall("/token?grant_type=refresh_token", { refresh_token: rt })
+      .then(function (res) {
+        if (res.ok && res.data && res.data.access_token) { setSession(res.data); return true; }
+        // La sesión fue revocada o caducó: hay que volver a iniciar sesión.
+        if (res.status >= 400 && res.status < 500 && session && session.refresh_token === rt) clearSession();
+        return false;
+      })
+      .catch(function () { return false; })  // sin internet: se reintenta en la siguiente petición
+      .then(function (ok) { refreshing = null; return ok; });
+    return refreshing;
+  }
+
+  async function validToken() {
+    if (!session) return null;
+    if (Date.now() > session.expires_at - 60000) await refresh();
+    return session ? session.access_token : null;
+  }
+
+  function nombreDesdeCorreo(correo) {
+    return String(correo || "").split("@")[0];
+  }
+
+  async function login(correo, password) {
+    if (!configured()) throw new Error("Falta configurar Supabase en config.js");
+    var res;
+    try {
+      res = await authCall("/token?grant_type=password", {
+        email: String(correo || "").trim().toLowerCase(), password: password
+      });
+    } catch (e) {
+      throw new Error("No se pudo conectar con el servidor. Revisa tu internet.");
+    }
+    if (!res.ok || !res.data || !res.data.access_token) {
+      if (res.status === 429) throw new Error("Demasiados intentos. Espera unos minutos e inténtalo de nuevo.");
+      throw new Error("Correo o contraseña incorrectos");
+    }
+    var u = res.data.user || {};
+    var meta = u.app_metadata || {};
+    if (!meta.rol) {
+      try { await authCall("/logout", null, res.data.access_token); } catch (e) { /* nada */ }
+      throw new Error("Tu usuario no tiene un rol asignado. Pide al administrador que te lo asigne.");
+    }
+    setSession(res.data);
+    var email = u.email || correo;
+    return {
+      id: u.id,
+      email: email,
+      username: nombreDesdeCorreo(email),
+      nombre: meta.nombre || nombreDesdeCorreo(email),
+      rol: meta.rol
+    };
+  }
+
+  async function logout() {
+    var s = session;
+    clearSession();
+    if (s) {
+      try { await authCall("/logout", null, s.access_token); } catch (e) { /* nada */ }
+    }
+  }
+
+  window.TVS_AUTH = {
+    login: login,
+    logout: logout,
+    token: validToken,
+    activa: function () { return !!session; }
+  };
+
+  // ---------------- Base de datos (tabla records) ----------------
+  function headers(token, extra) {
+    var h = { apikey: KEY, Authorization: "Bearer " + token, "Content-Type": "application/json" };
     for (var k in extra) h[k] = extra[k];
     return h;
   }
@@ -24,8 +136,12 @@
   async function call(url, opts) {
     var r = await fetch(url, opts);
     var text = await r.text();
-    var body = text ? JSON.parse(text) : null;
-    if (!r.ok) throw new Error((body && (body.message || body.hint)) || ("Error Supabase " + r.status));
+    var body = null;
+    try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+    if (!r.ok) {
+      if (r.status === 401) throw new Error("Tu sesión expiró. Vuelve a iniciar sesión.");
+      throw new Error((body && (body.message || body.hint)) || ("Error Supabase " + r.status));
+    }
     return body;
   }
 
@@ -40,6 +156,8 @@
 
   async function api(action, args) {
     if (!configured()) throw new Error("Falta configurar Supabase en config.js");
+    var token = await validToken();
+    if (!token) throw new Error("Inicia sesión para continuar.");
     args = args || {};
     switch (action) {
       case "records.list": {
@@ -48,7 +166,7 @@
         var rows = await call(
           BASE + "?collection=eq." + enc(args.collection) +
           "&select=*&order=created_at.asc,id.asc&offset=" + offset + "&limit=" + limit,
-          { headers: headers() });
+          { headers: headers(token) });
         return {
           records: rows.map(toRecord),
           next_cursor: rows.length === limit ? String(offset + limit) : undefined
@@ -59,28 +177,29 @@
         if (args.idempotency_key) payload.idempotency_key = args.idempotency_key;
         var created = await call(BASE + "?on_conflict=idempotency_key", {
           method: "POST",
-          headers: headers({ Prefer: "return=representation,resolution=ignore-duplicates" }),
+          headers: headers(token, { Prefer: "return=representation,resolution=ignore-duplicates" }),
           body: JSON.stringify(payload)
         });
         if (created && created[0]) return toRecord(created[0]);
+        if (!args.idempotency_key) return null;
         // Ya existía (misma idempotency_key): devolver el existente.
         var ex = await call(BASE + "?idempotency_key=eq." + enc(args.idempotency_key) + "&select=*",
-          { headers: headers() });
+          { headers: headers(token) });
         return ex[0] ? toRecord(ex[0]) : null;
       }
       case "records.replace": {
         var upd = await call(
           BASE + "?id=eq." + enc(args.id) + "&collection=eq." + enc(args.collection), {
             method: "PATCH",
-            headers: headers({ Prefer: "return=representation" }),
+            headers: headers(token, { Prefer: "return=representation" }),
             body: JSON.stringify({ value: args.value })
           });
-        if (!upd || !upd[0]) throw new Error("Registro no encontrado");
+        if (!upd || !upd[0]) throw new Error("Registro no encontrado o sin permiso para cambiarlo");
         return toRecord(upd[0]);
       }
       case "records.delete": {
         await call(BASE + "?id=eq." + enc(args.id) + "&collection=eq." + enc(args.collection), {
-          method: "DELETE", headers: headers()
+          method: "DELETE", headers: headers(token)
         });
         return { id: args.id, deleted: true };
       }

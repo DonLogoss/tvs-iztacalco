@@ -173,8 +173,10 @@
     var base = String(cfg.SUPABASE_URL || "").replace(/\/+$/, "");
     var key = String(cfg.SUPABASE_ANON_KEY || "");
     if (!base || !key) { var e0 = new Error("Supabase no está configurado"); e0.code = "NO_CONFIG"; throw e0; }
-    var headers = { "Content-Type": "application/json", apikey: key };
-    if (key.indexOf("eyJ") === 0) headers.Authorization = "Bearer " + key;
+    // La función solo responde a usuarios con sesión iniciada.
+    var token = window.TVS_AUTH ? await window.TVS_AUTH.token() : null;
+    if (!token) { var e1 = new Error("Tu sesión expiró"); e1.status = 401; throw e1; }
+    var headers = { "Content-Type": "application/json", apikey: key, Authorization: "Bearer " + token };
     var ctrl = new AbortController();
     var timer = setTimeout(function () { ctrl.abort(); }, 60000);
     try {
@@ -202,7 +204,7 @@
     if (err.code === "ORIGIN") return "este dominio no está en ALLOWED_ORIGINS de la función";
     if (err.code === "NO_CONFIG") return "Supabase no está configurado en config.js";
     if (err.status === 404) return "la función \"whatsapp-ia\" aún no está publicada en Supabase";
-    if (err.status === 401) return "la función \"whatsapp-ia\" tiene activado \"Verify JWT\"; hay que desactivarlo";
+    if (err.status === 401) return "tu sesión expiró; vuelve a iniciar sesión";
     if (err.status) return err.message;
     return "no se pudo contactar la función \"whatsapp-ia\" (¿ya está publicada en Supabase?)";
   }

@@ -11,10 +11,12 @@
 //    ALLOWED_ORIGINS      dominios permitidos, separados por coma
 //                         (por defecto https://donlogoss.github.io)
 //
-//  Publicar con "Verify JWT" DESACTIVADO (la página usa la llave
-//  sb_publishable, que no es un JWT). Ver README.md.
+//  Solo responde a usuarios con sesión iniciada en la página (Supabase Auth)
+//  y con un rol asignado: la función comprueba la sesión ella misma, así que
+//  "Verify JWT" puede quedar activado o desactivado. Ver README.md.
 // ============================================================
 
+const SUPABASE_URL = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
 const API_KEY = Deno.env.get("MODEL_API_KEY") ?? Deno.env.get("META_API_KEY") ?? "";
 const BASE_URL = (Deno.env.get("AI_BASE_URL") ?? "https://api.meta.ai/v1").replace(/\/+$/, "");
 const MODEL = Deno.env.get("AI_MODEL") ?? "muse-spark-1.3";
@@ -62,6 +64,25 @@ function permitido(origin: string): boolean {
   if (!origin) return true; // llamadas sin navegador (pruebas con curl)
   if (ALLOWED.includes("*") || ALLOWED.includes(origin)) return true;
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+
+// Comprueba con Supabase Auth que la petición trae la sesión de un usuario
+// real de la página (con rol asignado). La llave pública sola no basta.
+async function usuarioValido(req: Request): Promise<boolean> {
+  const auth = req.headers.get("authorization") ?? "";
+  const apikey = req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+  if (!/^Bearer\s+\S+/i.test(auth) || !SUPABASE_URL || !apikey) return false;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: { Authorization: auth, apikey },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) return false;
+    const u = await r.json().catch(() => null);
+    return Boolean(u?.id && u?.app_metadata?.rol);
+  } catch {
+    return false;
+  }
 }
 
 function texto(v: unknown, max: number): string {
@@ -122,6 +143,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Método no permitido" }, 405);
   if (!permitido(origin)) return json({ error: "Origen no permitido", code: "ORIGIN" }, 403);
+  if (!(await usuarioValido(req))) return json({ error: "Inicia sesión para usar la IA", code: "AUTH" }, 401);
   if (!API_KEY) return json({ error: "Falta configurar MODEL_API_KEY en Supabase", code: "NO_KEY" }, 503);
 
   let body: Record<string, unknown>;
