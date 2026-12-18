@@ -82,6 +82,35 @@ Privacidad: a la IA solo se envían el nombre del cliente, la idea y datos del c
 **nunca el teléfono**. Se usa el modelo estándar; no cambies a la versión `-contributor`: es más barata,
 pero Meta puede usar esos mensajes para entrenar.
 
+## 5. Modo Taller (técnicos, Just In Time)
+Pantalla grande y sencilla para llevar cada moto paso a paso. Se abre desde **Postventa / Servicio →
+Modo Taller (técnicos)** o tocando el estado de cualquier orden. En el celular conviene guardar en la
+pantalla de inicio: `https://donlogoss.github.io/tvs-iztacalco/#taller`
+
+Cada paso tiene un **candado**: el botón para avanzar no se activa hasta que está lo que ese paso pide.
+
+| Paso | Para avanzar se necesita |
+|---|---|
+| Recepción | Técnico asignado, km, gasolina, 5 fotos (frente, atrás, lados, tablero) y firma del cliente |
+| Diagnóstico | Diagnóstico escrito y piezas necesarias (o «No requiere piezas») |
+| Cotización | Total > $0 y respuesta del cliente (autorizó/rechazó, cómo y quién). Si faltan piezas en inventario: fecha estimada de llegada → pasa a *Esperando Refacción* |
+| Esperando Refacción | Marcar cada pieza cuando llega |
+| En Reparación | Piezas marcadas como instaladas, trabajo realizado y **Terminé**; luego control de calidad hecho por **otra persona** (no el mismo técnico) |
+| Listo | Forma de pago, monto (igual o mayor al total), quién recoge y su firma |
+
+- **Me falta algo**: el técnico avisa qué le falta (pieza, herramienta, duda, autorización); la orden se
+  pone en rojo para todos hasta que alguien toca *Ya se resolvió*.
+- **Etiqueta QR**: se imprime por orden para amarrarla a la llave. Al escanearla con el celular se abre esa
+  orden directo (después de iniciar sesión).
+- **WhatsApp**: botones con el mensaje listo para mandar la cotización o avisar que la moto está lista.
+- Cada cambio queda en la **bitácora** de la orden (quién y cuándo) y en Reportes / Auditoría.
+- En el formulario de Postventa el estado ya no se puede cambiar a mano: se avanza en Modo Taller.
+- Las fotos se guardan en la colección `postventa_fotos` (una por registro).
+
+**Activar los candados también en la base de datos** (recomendado): en Supabase → **SQL Editor → New
+query**, pega todo `taller-jit.sql` y pulsa **Run**. Así nadie, salvo un Administrador, puede saltarse
+pasos aunque lo intente por fuera de la pantalla. El Administrador sí puede corregir cualquier orden.
+
 ## Usuarios
 El acceso usa **Supabase Auth**: cada persona entra con su **correo y contraseña**. Las contraseñas las
 guarda Supabase cifradas (hash); la página nunca las ve ni las guarda.
@@ -122,5 +151,8 @@ para que nadie pueda crearse una cuenta por su cuenta.
 - `seguridad.sql` – solo las reglas de seguridad, para un proyecto que ya existe
 - `inventario-excel.js` – plantilla, descarga y carga de inventario en Excel
 - `whatsapp-ia.js` – módulo WhatsApp Auto IA (pantalla, asesor integrado y envío por WhatsApp)
+- `taller-jit.js` – Modo Taller: pasos con candados, vista de técnico, alertas, fotos, firmas y etiqueta QR
+- `taller-jit.sql` – candados de Modo Taller en la base de datos (ejecutar una vez en Supabase)
+- `qrcode-generator.js` – librería MIT para dibujar el QR de la etiqueta
 - `supabase/functions/whatsapp-ia/index.ts` – función segura que llama a la IA de Meta
 - `plantilla_refacciones.csv` – plantilla para importar inventario

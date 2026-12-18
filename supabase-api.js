@@ -188,14 +188,34 @@
         return ex[0] ? toRecord(ex[0]) : null;
       }
       case "records.replace": {
+        // if_version (opcional): solo guarda si nadie cambió el registro desde esa versión.
+        var conVersion = args.if_version != null && args.if_version !== "";
         var upd = await call(
-          BASE + "?id=eq." + enc(args.id) + "&collection=eq." + enc(args.collection), {
+          BASE + "?id=eq." + enc(args.id) + "&collection=eq." + enc(args.collection) +
+          (conVersion ? "&version=eq." + enc(args.if_version) : ""), {
             method: "PATCH",
             headers: headers(token, { Prefer: "return=representation" }),
             body: JSON.stringify({ value: args.value })
           });
-        if (!upd || !upd[0]) throw new Error("Registro no encontrado o sin permiso para cambiarlo");
+        if (!upd || !upd[0]) {
+          if (conVersion) throw new Error("CONFLICTO: alguien más cambió este registro. Recarga e inténtalo otra vez.");
+          throw new Error("Registro no encontrado o sin permiso para cambiarlo");
+        }
         return toRecord(upd[0]);
+      }
+      case "records.get": {
+        var one = await call(BASE + "?id=eq." + enc(args.id) + "&collection=eq." + enc(args.collection) + "&select=*",
+          { headers: headers(token) });
+        return one && one[0] ? toRecord(one[0]) : null;
+      }
+      case "records.find": {
+        // Registros de una colección cuyo campo (de primer nivel) es igual a un valor.
+        if (!/^[A-Za-z0-9_]+$/.test(String(args.field || ""))) throw new Error("Campo no válido");
+        var found = await call(
+          BASE + "?collection=eq." + enc(args.collection) + "&value->>" + args.field + "=eq." + enc(args.value) +
+          "&select=*&order=created_at.asc,id.asc&limit=" + (args.limit || 200),
+          { headers: headers(token) });
+        return (found || []).map(toRecord);
       }
       case "records.delete": {
         await call(BASE + "?id=eq." + enc(args.id) + "&collection=eq." + enc(args.collection), {
