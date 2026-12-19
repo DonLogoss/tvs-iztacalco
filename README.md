@@ -111,6 +111,21 @@ Cada paso tiene un **candado**: el botón para avanzar no se activa hasta que es
 query**, pega todo `taller-jit.sql` y pulsa **Run**. Así nadie, salvo un Administrador, puede saltarse
 pasos aunque lo intente por fuera de la pantalla. El Administrador sí puede corregir cualquier orden.
 
+## 6. Cupo del taller (motos en agencia)
+En **Postventa / Servicio** hay una tarjeta *Motos en agencia · cupo del taller* que muestra cuántas motos
+están en servicio contra el límite (ej. `3 / 5`).
+
+- **Cuentan** las órdenes en Recepción, Diagnóstico, Cotización, Esperando Refacción y En Reparación.
+- Al pasar a **Listo** (o Entregado) la moto **deja de contar** y libera su lugar.
+- Llenar el cupo **no bloquea nada**: la tarjeta cambia a *Cupo lleno* (ámbar) o *Cupo excedido* (rojo) y se
+  pueden seguir recibiendo motos.
+- El límite base es **5**. Solo el **Administrador** lo cambia con el botón *Cambiar límite*; el cambio queda en
+  Reportes / Auditoría. Se guarda en la colección `configuracion` (registro con `clave: "cupo_taller"`).
+
+**Candado en la base de datos** (opcional): en Supabase → **SQL Editor → New query**, pega todo
+`cupo-taller.sql` y pulsa **Run**. Así solo un Administrador puede cambiar el límite aunque lo intente por
+fuera de la pantalla.
+
 ## Usuarios
 El acceso usa **Supabase Auth**: cada persona entra con su **correo y contraseña**. Las contraseñas las
 guarda Supabase cifradas (hash); la página nunca las ve ni las guarda.
@@ -153,6 +168,8 @@ para que nadie pueda crearse una cuenta por su cuenta.
 - `whatsapp-ia.js` – módulo WhatsApp Auto IA (pantalla, asesor integrado y envío por WhatsApp)
 - `taller-jit.js` – Modo Taller: pasos con candados, vista de técnico, alertas, fotos, firmas y etiqueta QR
 - `taller-jit.sql` – candados de Modo Taller en la base de datos (ejecutar una vez en Supabase)
+- `cupo-taller.js` – cupo del taller: límite de motos en agencia (lo cambia solo el Administrador)
+- `cupo-taller.sql` – candado opcional para que solo el Administrador cambie el límite en la base de datos
 - `qrcode-generator.js` – librería MIT para dibujar el QR de la etiqueta
 - `supabase/functions/whatsapp-ia/index.ts` – función segura que llama a la IA de Meta
 - `plantilla_refacciones.csv` – plantilla para importar inventario
