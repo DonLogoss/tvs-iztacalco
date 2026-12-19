@@ -781,6 +781,7 @@
     if (editable) {
       h += '<input class="tvtj-input" data-a="buscar-pieza" placeholder="Buscar pieza en inventario (nombre o código)…" value="' + esc(st.buscarPieza || "") + '">';
       h += '<div class="tvtj-sugerencias" data-z="sugerencias">' + htmlSugerencias() + "</div>";
+      h += '<button class="tvtj-btn2 tvtj-pieza-nueva" data-a="pieza-nueva">+ Pieza nueva (no está en inventario)</button>';
     }
     return h + "</div>";
   }
@@ -793,7 +794,7 @@
       if (v.categoria === "motos") return false;
       return (String(v.nombre || "") + " " + String(v.sku || "")).toLowerCase().indexOf(q) !== -1;
     }).slice(0, 8);
-    if (!res.length) return '<div class="tvtj-dim">Sin resultados.</div>';
+    if (!res.length) return '<div class="tvtj-dim">No está en el inventario. Si se va a comprar, usa «+ Pieza nueva».</div>';
     return res.map(function (p) {
       var v = p.value;
       return '<button class="tvtj-sug" data-a="agregar" data-id="' + esc(p.id) + '"><span>' + esc(v.nombre) + '</span><small>' +
@@ -979,6 +980,27 @@
     marcar(); pintar();
   }
 
+  // Pieza que no está en el inventario: se da de alta (pieza-nueva.js) y se agrega a la orden.
+  function abrirPiezaNueva() {
+    if (!window.TVS_PiezaNueva) { aviso("Recarga la página (falta pieza-nueva.js)", "error"); return; }
+    var v = st.work;
+    if (!v) return;
+    var orden = st.sel;
+    window.TVS_PiezaNueva.abrir({
+      nombre: st.buscarPieza || "",
+      folio: v.folio,
+      productos: st.productos,
+      usuario: ctx().usuario,
+      audit: ctx().audit,
+      alCrear: function (rec, esNueva) {
+        if (!st || !st.work || st.sel !== orden) return;
+        if (!st.productos.some(function (p) { return p.id === rec.id; })) st.productos.push(rec);
+        agregarPieza(rec.id);
+        if (esNueva) aviso("Pieza dada de alta en inventario (" + rec.value.sku + ") y agregada. Recuerda guardar.", "ok");
+      }
+    });
+  }
+
   async function alClic(e) {
     var b = e.target.closest("[data-a]");
     if (!b || !st) return;
@@ -1006,6 +1028,7 @@
         t = T(v); t.autorizacion = t.autorizacion || {}; t.autorizacion.respuesta = b.getAttribute("data-r");
         marcar(); pintar(); break;
       case "agregar": agregarPieza(b.getAttribute("data-id")); break;
+      case "pieza-nueva": abrirPiezaNueva(); break;
       case "mas": case "menos": case "quitar":
         i = +b.getAttribute("data-i");
         if (!v.refacciones || !v.refacciones[i]) return;
@@ -1209,6 +1232,7 @@
       "#tvtj .tvtj-check input{width:22px;height:22px;accent-color:#16a34a;flex:none}",
       "#tvtj .tvtj-pieza{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#15161a;border:1px solid #2e3038;border-radius:12px;padding:8px 10px;margin-bottom:6px}",
       "#tvtj .tvtj-pieza small{font-size:12px}",
+      "#tvtj .tvtj-btn2.tvtj-pieza-nueva{width:100%;margin-top:8px;border-style:dashed;border-color:#a16207;color:#fcd34d}",
       "#tvtj .tvtj-cant{display:flex;align-items:center;gap:6px}",
       "#tvtj .tvtj-cant button{width:38px;height:38px;border-radius:10px;background:#1c1d22;border:1px solid #2e3038;font-size:18px}",
       "#tvtj .tvtj-sugerencias{display:flex;flex-direction:column;gap:4px;margin-top:6px}",

@@ -111,6 +111,17 @@ Cada paso tiene un **candado**: el botón para avanzar no se activa hasta que es
 query**, pega todo `taller-jit.sql` y pulsa **Run**. Así nadie, salvo un Administrador, puede saltarse
 pasos aunque lo intente por fuera de la pantalla. El Administrador sí puede corregir cualquier orden.
 
+### Pieza nueva (no está en inventario)
+Si una orden necesita una pieza que la agencia no tiene y se va a comprar, en **Modo Taller → Diagnóstico**
+(o en el formulario de servicio, junto a *Refacciones*) se usa **+ Pieza nueva**:
+
+- Se escribe el nombre, el **costo** (lo que pagó la agencia), el **precio al público** y, opcional, el proveedor.
+- La pieza queda dada de alta en **Inventario Refacciones** (sale en *Descargar inventario* con su COSTO) con
+  **0 piezas**, código automático (`RF-BAL-002`…) y ubicación `SIN-UBI`. Se agrega a la orden, que la marca como
+  *falta* hasta que llega (paso *Esperando Refacción*).
+- Si ya existe una pieza con ese nombre, la ventana la muestra para usarla en lugar de duplicarla.
+- Cualquier usuario puede darla de alta; queda en Reportes / Auditoría quién lo hizo y para qué orden.
+
 ## 6. Cupo del taller (motos en agencia)
 En **Postventa / Servicio** hay una tarjeta *Motos en agencia · cupo del taller* que muestra cuántas motos
 están en servicio contra el límite (ej. `3 / 5`).
@@ -168,6 +179,7 @@ para que nadie pueda crearse una cuenta por su cuenta.
 - `whatsapp-ia.js` – módulo WhatsApp Auto IA (pantalla, asesor integrado y envío por WhatsApp)
 - `taller-jit.js` – Modo Taller: pasos con candados, vista de técnico, alertas, fotos, firmas y etiqueta QR
 - `taller-jit.sql` – candados de Modo Taller en la base de datos (ejecutar una vez en Supabase)
+- `pieza-nueva.js` – dar de alta en inventario una pieza que no se tenía, desde una orden de servicio
 - `cupo-taller.js` – cupo del taller: límite de motos en agencia (lo cambia solo el Administrador)
 - `cupo-taller.sql` – candado opcional para que solo el Administrador cambie el límite en la base de datos
 - `qrcode-generator.js` – librería MIT para dibujar el QR de la etiqueta
