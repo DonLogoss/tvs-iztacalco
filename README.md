@@ -156,7 +156,19 @@ En la página, la sección **Usuarios y Roles** muestra a todos los empleados la
 rol (solo consulta, sin contraseñas). Los datos salen de la función `tvs_usuarios()` de `seguridad.sql`.
 
 **Quitar el acceso:** en Authentication → Users, abre el usuario y usa *Ban user* o *Delete user*.
-**Cambiar contraseña:** en el mismo menú, *Send password recovery* o *Reset password*.
+**Cambiar mi contraseña (desde la página):** cada usuario puede cambiar la suya con el botón de llave
+junto a *Cerrar sesión* (en el celular: menú → *Cambiar mi contraseña*). Pide la contraseña actual, la
+nueva (mínimo 8 caracteres) y confirmarla. En Reportes / Auditoría queda «X cambió su contraseña»
+(nunca la contraseña). Código: `cambiar-contrasena.js` y `TVS_AUTH.cambiarPassword` en `supabase-api.js`.
+
+**Si alguien olvidó su contraseña:** no se puede ver (está cifrada). El administrador le pone una nueva en
+Supabase → **SQL Editor**:
+```sql
+update auth.users
+set encrypted_password = extensions.crypt('NuevaClave2026', extensions.gen_salt('bf'))
+where email = 'correo@ejemplo.com';
+```
+Después la persona entra con esa y la cambia por una suya con el botón de llave.
 
 En **Authentication → Sign In / Providers** debe estar **desactivado** *Allow new users to sign up*,
 para que nadie pueda crearse una cuenta por su cuenta.
@@ -180,6 +192,7 @@ para que nadie pueda crearse una cuenta por su cuenta.
 - `taller-jit.js` – Modo Taller: pasos con candados, vista de técnico, alertas, fotos, firmas y etiqueta QR
 - `taller-jit.sql` – candados de Modo Taller en la base de datos (ejecutar una vez en Supabase)
 - `pieza-nueva.js` – dar de alta en inventario una pieza que no se tenía, desde una orden de servicio
+- `cambiar-contrasena.js` – ventana «Cambiar mi contraseña» para que cada usuario cambie la suya
 - `cupo-taller.js` – cupo del taller: límite de motos en agencia (lo cambia solo el Administrador)
 - `cupo-taller.sql` – candado opcional para que solo el Administrador cambie el límite en la base de datos
 - `qrcode-generator.js` – librería MIT para dibujar el QR de la etiqueta

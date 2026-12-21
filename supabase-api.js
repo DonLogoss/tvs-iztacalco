@@ -119,11 +119,75 @@
     }
   }
 
+  // Cambiar la contraseña del usuario que tiene la sesión abierta.
+  // Primero comprueba la contraseña actual (así nadie la cambia en un equipo
+  // que se quedó abierto) y luego guarda la nueva en Supabase Auth.
+  var MIN_PASS = 8;
+
+  function errorAlCambiar(status, data) {
+    data = data || {};
+    var code = String(data.error_code || "");
+    var msg = String(data.msg || data.message || data.error_description || "");
+    var razones = (data.weak_password && data.weak_password.reasons) || [];
+    if (code === "same_password" || /different from the old/i.test(msg))
+      return "La contraseña nueva debe ser distinta a la actual.";
+    if (razones.indexOf("pwned") !== -1)
+      return "Esa contraseña aparece en filtraciones de internet. Elige otra.";
+    if (code === "weak_password" || /password should/i.test(msg))
+      return "La contraseña es muy débil. Usa una más larga, con mayúsculas, minúsculas y números.";
+    if (code === "reauthentication_needed" || /reauthenticat/i.test(msg))
+      return "Por seguridad, cierra sesión, vuelve a entrar e inténtalo de nuevo.";
+    if (status === 429) return "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.";
+    return "No se pudo cambiar la contraseña" + (msg ? " (" + msg + ")" : " (error " + status + ")") + ".";
+  }
+
+  async function cambiarPassword(actual, nueva) {
+    if (!configured()) throw new Error("Falta configurar Supabase en config.js");
+    var email = session && session.user && session.user.email;
+    if (!email) throw new Error("Inicia sesión para continuar.");
+    actual = String(actual || "");
+    nueva = String(nueva || "");
+    if (!actual) throw new Error("Escribe tu contraseña actual.");
+    if (nueva.length < MIN_PASS) throw new Error("La contraseña nueva debe tener al menos " + MIN_PASS + " caracteres.");
+    if (nueva === actual) throw new Error("La contraseña nueva debe ser distinta a la actual.");
+
+    var res;
+    try {
+      res = await authCall("/token?grant_type=password", { email: email, password: actual });
+    } catch (e) {
+      throw new Error("No se pudo conectar con el servidor. Revisa tu internet.");
+    }
+    if (!res.ok || !res.data || !res.data.access_token) {
+      if (res.status === 429) throw new Error("Demasiados intentos. Espera unos minutos e inténtalo de nuevo.");
+      throw new Error("La contraseña actual no es correcta.");
+    }
+    setSession(res.data);   // sesión recién abierta: Supabase la acepta para cambiar la contraseña
+
+    var r, data = null;
+    try {
+      r = await fetch(AUTH + "/user", {
+        method: "PUT",
+        headers: { apikey: KEY, "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+        body: JSON.stringify({ password: nueva })
+      });
+      var text = await r.text();
+      try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    } catch (e) {
+      throw new Error("No se pudo conectar con el servidor. Revisa tu internet.");
+    }
+    if (!r.ok) throw new Error(errorAlCambiar(r.status, data));
+    if (data && data.id && session) session.user = data;
+    return true;
+  }
+
   window.TVS_AUTH = {
     login: login,
     logout: logout,
     token: validToken,
-    activa: function () { return !!session; }
+    activa: function () { return !!session; },
+    correo: function () { return (session && session.user && session.user.email) || ""; },
+    cambiarPassword: cambiarPassword,
+    MIN_PASS: MIN_PASS
   };
 
   // ---------------- Base de datos (tabla records) ----------------
