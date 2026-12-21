@@ -100,6 +100,13 @@ Cada paso tiene un **candado**: el botón para avanzar no se activa hasta que es
 
 - **Me falta algo**: el técnico avisa qué le falta (pieza, herramienta, duda, autorización); la orden se
   pone en rojo para todos hasta que alguien toca *Ya se resolvió*.
+- **Regresar de fase**: devuelve la orden a cualquier fase anterior (ej. de *En Reparación* a *Cotización* o
+  *Diagnóstico*). Pide el motivo, que queda en la bitácora y en Reportes / Auditoría.
+  - Se conservan fotos, firma del cliente, diagnóstico, piezas, mano de obra y trabajo realizado.
+  - Si vuelve a *Cotización* o antes, el cliente tiene que **autorizar de nuevo**. Las piezas que ya habían
+    llegado no se vuelven a pedir.
+  - Si vuelve a *En Reparación* o antes, se repite el control de calidad.
+  - Una orden **Entregada** solo la reabre un Administrador; el pago anterior queda guardado.
 - **Etiqueta QR**: se imprime por orden para amarrarla a la llave. Al escanearla con el celular se abre esa
   orden directo (después de iniciar sesión).
 - **WhatsApp**: botones con el mensaje listo para mandar la cotización o avisar que la moto está lista.
@@ -110,6 +117,8 @@ Cada paso tiene un **candado**: el botón para avanzar no se activa hasta que es
 **Activar los candados también en la base de datos** (recomendado): en Supabase → **SQL Editor → New
 query**, pega todo `taller-jit.sql` y pulsa **Run**. Así nadie, salvo un Administrador, puede saltarse
 pasos aunque lo intente por fuera de la pantalla. El Administrador sí puede corregir cualquier orden.
+Si ya lo habías ejecutado antes del 21 de diciembre de 2026, **ejecútalo otra vez**: la versión anterior no deja
+que los técnicos regresen una orden de fase.
 
 ### Pieza nueva (no está en inventario)
 Si una orden necesita una pieza que la agencia no tiene y se va a comprar, en **Modo Taller → Diagnóstico**

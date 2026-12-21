@@ -15,6 +15,9 @@
 //    y en Reportes / Auditoría.
 //  • Etiqueta con QR por orden: al escanearla con el celular se
 //    abre la orden directo (dirección <página>#taller/<folio>).
+//  • «↩ Regresar de fase»: devuelve la orden a cualquier fase anterior con
+//    motivo. Si vuelve a Cotización o antes, el cliente autoriza de nuevo;
+//    si vuelve a reparación, se repite el control de calidad.
 //  • Seguimiento para el cliente: al imprimir la etiqueta sale también
 //    un talón «Sigue tu moto» con otro QR, y el botón «📱 Seguimiento»
 //    muestra ese QR en pantalla, copia el enlace o lo manda por WhatsApp.
@@ -165,10 +168,15 @@
     var p = prodPorSku(sku);
     return p ? Number(p.value.stock) || 0 : 0;
   }
+  function llegadas(v) {
+    return (tl(v).pendientes || []).filter(function (p) { return p.llego; });
+  }
   function faltantes(v) {
-    var out = [];
+    var out = [], ya = llegadas(v);
     (v.refacciones || []).forEach(function (r) {
       var n = Number(r.cantidad) || 1, s = stockDe(r.sku);
+      // Si la orden regresó de fase, lo que ya llegó para ella no se vuelve a pedir.
+      if (ya.some(function (p) { return p.sku === r.sku && p.nombre === r.nombre && (Number(p.cantidad) || 0) >= n; })) return;
       if (n > s) out.push({ sku: r.sku, nombre: r.nombre, cantidad: n, stock: s });
     });
     return out;
@@ -306,9 +314,9 @@
       t.autorizacion.fecha = t.autorizacion.fecha || ahora();
       t.autorizacion.registro = yo().username;
       if (sig === "Esperando Refacción") {
-        t.pendientes = faltantes(v).map(function (f) {
+        t.pendientes = llegadas(v).concat(faltantes(v).map(function (f) {
           return { sku: f.sku, nombre: f.nombre, cantidad: f.cantidad, llego: false };
-        });
+        }));
       }
     }
     if (prev === "En Reparación") {
@@ -345,6 +353,74 @@
     t.qc = {};
     var ok = await guardar(v, "Taller: " + v.folio + " calidad rechazada", nota + " — " + yo().nombre);
     if (ok) aviso("Regresó a reparación.", "ok");
+  }
+
+  // ---------------- regresar a una fase anterior ----------------
+  // Fases a las que se puede regresar, de la más cercana a la más lejana.
+  function fasesPrevias(v) {
+    var i = ESTADOS.indexOf(v.estado), t = tl(v);
+    if (i <= 0) return [];
+    if (v.estado === "Entregado" && !esAdmin()) return []; // ya hay pago y firma: solo el Administrador
+    var autorizo = (t.autorizacion || {}).respuesta === "autorizó";
+    return ESTADOS.slice(0, i).filter(function (e) {
+      if (e === "Esperando Refacción") return autorizo && (t.pendientes || []).length > 0;
+      if (e === "En Reparación") return autorizo; // sin autorización no hay reparación a la cual volver
+      return true;
+    }).reverse();
+  }
+  function avisoFase(v, destino) {
+    if (destino === "Listo") return "La orden se reabre. El pago y la firma quedan cargados para que los corrijas.";
+    if (destino === "En Reparación") return "Habrá que presionar «Terminé» y hacer el control de calidad otra vez.";
+    if (destino === "Esperando Refacción") return "Quita la marca de la pieza que en realidad falta.";
+    return ESTADOS.indexOf(v.estado) > ESTADOS.indexOf("Cotización")
+      ? "El cliente tendrá que autorizar la cotización otra vez, aunque ya la hubiera autorizado."
+      : "";
+  }
+
+  async function regresarFase(destino, nota) {
+    var v = clon(st.work), t = T(v), prev = v.estado, d = ESTADOS.indexOf(destino), antes = {};
+    if (fasesPrevias(v).indexOf(destino) === -1) { aviso("No se puede regresar a «" + destino + "».", "error"); return; }
+
+    // Lo que ya no vale se quita (queda anotado en la bitácora). Fotos, firma del
+    // cliente, diagnóstico, piezas, mano de obra y trabajo realizado se conservan.
+    if (prev === "Entregado") {
+      var e = t.entrega || {};
+      antes.entrega = { metodo: e.metodo, monto: e.monto, recibe: e.recibe, fecha: e.fecha };
+      t.entregasPrevias = (t.entregasPrevias || []).concat([clon(e)]);
+      delete v.fechaEntrega;
+    }
+    if (destino === "Listo") {
+      if (t.entrega) { delete t.entrega.fecha; delete t.entrega.por; }
+    } else {
+      delete t.entrega;
+      delete t.terminado;
+      delete t.calidad;
+      t.qc = {};
+    }
+    if (destino === "Esperando Refacción" && t.fechaLlegada && t.fechaLlegada < hoy()) delete t.fechaLlegada;
+    if (d <= ESTADOS.indexOf("Cotización")) {
+      var a = t.autorizacion || {};
+      if (a.respuesta) {
+        antes.autorizacion = { respuesta: a.respuesta, medio: a.medio, persona: a.persona, fecha: a.fecha };
+        antes.total = Number(v.total) || 0;
+      }
+      delete t.autorizacion;
+      delete t.fechaLlegada;
+      t.pendientes = llegadas(v);
+      t.instaladas = {};
+    }
+    // Para que el diagnóstico corregido se copie de nuevo a la hoja al avanzar.
+    if (d <= ESTADOS.indexOf("Diagnóstico") && txt(v.diagnostico) === txt(t.diagnostico)) v.diagnostico = "";
+    ESTADOS.slice(d).forEach(function (x) { delete t.inicio[x]; });
+
+    v.estado = destino;
+    t.bitacora.push(entrada("estado", { de: prev, a: destino, regreso: true, nota: nota, antes: antes }));
+    var ok = await guardar(v, "Taller: " + v.folio + " regresó a " + destino,
+      "Servicio " + v.folio + " regresó de " + prev + " a " + destino + " por " + yo().nombre + ". Motivo: " + nota);
+    if (ok) aviso("La orden regresó a «" + destino + "».", "ok");
+    else if (st.msg && /sin seguir los pasos/.test(st.msg.m || "")) {
+      aviso("La base de datos todavía no permite regresar fases. El Administrador debe ejecutar otra vez taller-jit.sql en Supabase.", "error");
+    }
   }
 
   async function empece() {
@@ -747,7 +823,7 @@
         break;
 
       case "Esperando Refacción":
-        h += '<div class="tvtj-nota">Llegada estimada: <b>' + esc(fechaDia(t.fechaLlegada)) + "</b></div>";
+        h += '<div class="tvtj-campo"><label>Llegada estimada de la pieza</label><input class="tvtj-input" type="date" data-c="fechaLlegada" value="' + esc(t.fechaLlegada || "") + '"></div>';
         h += '<div class="tvtj-checks tvtj-checks-col">' + (t.pendientes || []).map(function (p, i) {
           return chk("llego-" + i, p.llego, "Llegó " + esc(p.cantidad + "× " + p.nombre));
         }).join("") + "</div>";
@@ -854,7 +930,15 @@
     var b = (tl(v).bitacora || []).slice().reverse();
     if (!b.length) return "";
     var DESC = {
-      estado: function (e) { return esc(e.de) + " → <b>" + esc(e.a) + "</b>"; },
+      estado: function (e) {
+        if (!e.regreso) return esc(e.de) + " → <b>" + esc(e.a) + "</b>";
+        var x = e.antes || {}, au = x.autorizacion, en = x.entrega;
+        return "↩ Regresó de " + esc(e.de) + " a <b>" + esc(e.a) + "</b>" + (e.nota ? ": " + esc(e.nota) : "") +
+          (au ? '<div class="tvtj-dim">Antes: el cliente ' + esc(au.respuesta) + " " + dinero(x.total) +
+            (au.persona ? " (" + esc(au.persona) + (au.medio ? ", " + esc(au.medio) : "") + ")" : "") + "</div>" : "") +
+          (en ? '<div class="tvtj-dim">Antes: entregada' + (en.recibe ? " a " + esc(en.recibe) : "") +
+            (en.metodo ? ", " + esc(en.metodo) + " " + dinero(en.monto) : "") + "</div>" : "");
+      },
       inicio: function (e) { return "▶ Empezó " + esc(e.estado); },
       termino: function () { return "Terminó la reparación"; },
       calidad_rechazada: function (e) { return "↩ No pasó calidad" + (e.nota ? ": " + esc(e.nota) : ""); },
@@ -889,6 +973,7 @@
     h += '<div data-z="reqs">' + htmlReqs(v) + "</div></div>";
     h += '<div class="tvtj-acc">' +
       (v.estado !== "Entregado" && !al ? '<button class="tvtj-btn2 tvtj-btn-rojo" data-a="falta">⚠ Me falta algo</button>' : "") +
+      (fasesPrevias(v).length ? '<button class="tvtj-btn2" data-a="fase">↩ Regresar de fase</button>' : "") +
       '<button class="tvtj-btn2" data-a="etiqueta">🏷 Etiqueta QR</button>' +
       '<button class="tvtj-btn2" data-a="seguimiento">📱 Seguimiento cliente</button>' +
       (st.dirty ? '<button class="tvtj-btn2" data-a="guardar">💾 Guardar avance</button>' : "") +
@@ -928,6 +1013,19 @@
           '<button class="tvtj-btn2" data-a="etiqueta">🖨 Imprimir talón</button>' +
         "</div>" +
         '<div class="tvtj-modal-b"><button class="tvtj-btn2" data-a="modal-cerrar">Cerrar</button></div></div></div>';
+    }
+    if (m.tipo === "fase") {
+      var w = st.work || {}, avF = m.destino ? avisoFase(w, m.destino) : "";
+      return '<div class="tvtj-modal"><div class="tvtj-modal-c"><div class="tvtj-title">↩ ¿A qué fase regresa?</div>' +
+        '<div class="tvtj-dim">Ahora está en <b>' + esc(w.estado) + "</b>. Se conservan fotos, firma, diagnóstico, piezas y mano de obra.</div>" +
+        '<div class="tvtj-seg tvtj-seg-col">' + fasesPrevias(w).map(function (x) {
+          return '<button data-a="fase-elegir" data-m="' + esc(x) + '" class="' + (m.destino === x ? "on" : "") + '">' + esc(x) + "</button>";
+        }).join("") + "</div>" +
+        (avF ? '<div class="tvtj-nota">' + esc(avF) + "</div>" : "") +
+        '<textarea class="tvtj-input" rows="2" data-c="nota-regreso" aria-label="Motivo" placeholder="¿Por qué regresa? Ej. al desarmar se encontró otra falla">' + esc(m.nota || "") + "</textarea>" +
+        '<div class="tvtj-rojo" data-z="fase-error" role="alert">' + esc(m.error || "") + "</div>" +
+        '<div class="tvtj-modal-b"><button class="tvtj-btn2" data-a="modal-cerrar">Cancelar</button><button class="tvtj-go tvtj-go-rojo" data-a="fase-confirmar"' +
+        (m.destino ? "" : " disabled") + ">" + (m.destino ? "Regresar a " + esc(CORTO[m.destino]) : "Elige una fase") + "</button></div></div></div>";
     }
     if (m.tipo === "regresar") {
       return '<div class="tvtj-modal"><div class="tvtj-modal-c"><div class="tvtj-title">↩ ¿Qué no pasó calidad?</div>' +
@@ -978,7 +1076,11 @@
     if (a === "buscar-pieza") { st.buscarPieza = el.value; var s = st.el.querySelector('[data-z="sugerencias"]'); if (s) s.innerHTML = htmlSugerencias(); return; }
     if (!c || !st.work) return;
     if (c === "nota-alerta") { st.modal.nota = el.value; return; }
-    if (c === "nota-regreso") { st.modal.nota = el.value; return; }
+    if (c === "nota-regreso") {
+      st.modal.nota = el.value; st.modal.error = "";
+      var ze = st.el.querySelector('[data-z="fase-error"]'); if (ze) ze.textContent = "";
+      return;
+    }
     var v = st.work, t = T(v);
     switch (c) {
       case "km": v.motoKm = Number(el.value) || 0; break;
@@ -1102,6 +1204,18 @@
         var nota = txt(st.modal && st.modal.nota);
         if (!nota) { aviso("Escribe qué no pasó calidad.", "error"); return; }
         st.modal = null; await regresarReparacion(nota); break;
+      case "fase": st.modal = { tipo: "fase" }; pintar(); break;
+      case "fase-elegir": st.modal.destino = b.getAttribute("data-m"); pintar(); break;
+      case "fase-confirmar":
+        var mf = st.modal, motivoF = txt(mf && mf.nota);
+        if (!mf || !mf.destino) return;
+        if (!motivoF) {
+          mf.error = "Escribe por qué regresa la orden."; pintar();
+          var campoF = st.el.querySelector('.tvtj-modal [data-c="nota-regreso"]');
+          if (campoF) campoF.focus();
+          return;
+        }
+        st.modal = null; await regresarFase(mf.destino, motivoF); break;
       case "modal-cerrar": st.modal = null; pintar(); break;
       case "firma": abrirFirma(b.getAttribute("data-d")); break;
       case "firma-limpiar": abrirFirma(st.modal.destino); break;
@@ -1329,7 +1443,7 @@
       "#tvtj .tvtj-bit ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}",
       "#tvtj .tvtj-bit small{color:#a1a1aa}",
       "#tvtj .tvtj-modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;padding:12px;z-index:2}",
-      "#tvtj .tvtj-modal-c{width:100%;max-width:640px;background:#15161a;border:1px solid #3f3f46;border-radius:18px;padding:16px}",
+      "#tvtj .tvtj-modal-c{width:100%;max-width:640px;background:#15161a;border:1px solid #3f3f46;border-radius:18px;padding:16px;max-height:100%;overflow:auto}",
       "#tvtj .tvtj-modal-b{display:flex;gap:8px;margin-top:12px}",
       "#tvtj .tvtj-qr-cli{width:220px;max-width:70vw;margin:12px auto;background:#fff;border-radius:14px;padding:10px}#tvtj .tvtj-qr-cli svg{display:block;width:100%;height:auto}",
       "#tvtj .tvtj-link-cli{width:100%;font-size:13px;color:#a1a1aa}",

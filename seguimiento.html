@@ -209,6 +209,7 @@
     hist.forEach(function (h) { alcanzado[h.estado] = h.fecha; });
     return PASOS.filter(function (p, i) {
       if (p.e === d.estado || p.e === "Recepción") return true;
+      if (p.opcional && i > actual) return false;
       if (alcanzado[p.e]) return true;
       if (p.opcional) return false;
       if (i < actual) {
@@ -222,7 +223,7 @@
     }).map(function (p) {
       var i = ORDEN.indexOf(p.e);
       var fecha = "";
-      for (var k = hist.length - 1; k >= 0; k--) if (hist[k].estado === p.e) { fecha = fechaHora(hist[k].fecha); break; }
+      if (i <= actual) for (var k = hist.length - 1; k >= 0; k--) if (hist[k].estado === p.e) { fecha = fechaHora(hist[k].fecha); break; }
       if (p.e === "Recepción" && !fecha && d.ingreso) fecha = fechaLarga(d.ingreso);
       return { e: p.e, t: p.t, fecha: fecha, est: i < actual ? "hecho" : i === actual ? "actual" : "pendiente" };
     });

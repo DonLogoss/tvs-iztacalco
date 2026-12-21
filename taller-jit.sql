@@ -11,6 +11,11 @@
 --  y cada paso exige lo mínimo (técnico, firma, diagnóstico,
 --  autorización, control de calidad por otra persona, pago y firma).
 --
+--  Sí se puede REGRESAR a una fase anterior desde Modo Taller, con
+--  motivo. Al volver a Cotización o antes se borra la autorización del
+--  cliente, y al volver a reparación o antes, el control de calidad.
+--  Una orden Entregada solo la reabre un Administrador.
+--
 --  Para quitarlo:  drop trigger if exists tvs_taller_candados on public.records;
 -- ============================================================
 
@@ -25,6 +30,8 @@ declare
   de      text;
   a       text;
   t       jsonb;
+  fases   text[] := array['Recepción','Diagnóstico','Cotización','Esperando Refacción','En Reparación','Listo','Entregado'];
+  ult     jsonb;
 begin
   if new.collection <> 'servicios_postventa' then
     return new;
@@ -47,6 +54,29 @@ begin
 
   de := coalesce(old.value ->> 'estado', '');
   if de = a then
+    return new;
+  end if;
+
+  -- Regresar a una fase anterior.
+  if array_position(fases, a) < array_position(fases, de) then
+    if de = 'Entregado' then
+      raise exception 'Solo un Administrador puede reabrir una orden entregada.' using errcode = 'check_violation';
+    end if;
+    ult := t -> 'bitacora' -> -1;
+    if coalesce(ult ->> 'regreso', '') <> 'true' or coalesce(ult ->> 'a', '') <> a
+       or trim(coalesce(ult ->> 'nota', '')) = '' then
+      raise exception 'Para regresar la orden usa «Regresar de fase» en Modo Taller y escribe el motivo.' using errcode = 'check_violation';
+    end if;
+    if a in ('Recepción', 'Diagnóstico', 'Cotización') then
+      if coalesce(t -> 'autorizacion' ->> 'respuesta', '') <> '' then
+        raise exception 'Al regresar a % el cliente debe autorizar de nuevo.', a using errcode = 'check_violation';
+      end if;
+    elsif coalesce(t -> 'autorizacion' ->> 'respuesta', '') <> 'autorizó' then
+      raise exception 'El cliente no ha autorizado la reparación.' using errcode = 'check_violation';
+    end if;
+    if t -> 'terminado' is not null or t -> 'calidad' is not null then
+      raise exception 'Al regresar a % hay que repetir el control de calidad.', a using errcode = 'check_violation';
+    end if;
     return new;
   end if;
 
