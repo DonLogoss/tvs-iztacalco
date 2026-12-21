@@ -15,6 +15,11 @@
 //    y en Reportes / Auditoría.
 //  • Etiqueta con QR por orden: al escanearla con el celular se
 //    abre la orden directo (dirección <página>#taller/<folio>).
+//  • Seguimiento para el cliente: al imprimir la etiqueta sale también
+//    un talón «Sigue tu moto» con otro QR, y el botón «📱 Seguimiento»
+//    muestra ese QR en pantalla, copia el enlace o lo manda por WhatsApp.
+//    El cliente ve el avance en seguimiento.html#<id> sin contraseña
+//    (requiere ejecutar seguimiento.sql una vez en Supabase).
 //  • Las fotos van en la colección «postventa_fotos» (una por
 //    registro) para no hacer pesada la lista de servicios.
 //
@@ -452,12 +457,29 @@
   function linkWa(v) {
     var tel = telefonoWa(v.clienteTelefono);
     if (!tel) return "";
-    return "https://wa.me/" + tel + "?text=" + encodeURIComponent(mensajeWa(v));
+    var msg = mensajeWa(v);
+    if (st && st.sel) msg += "\n\nVea cómo va su moto en cualquier momento: " + urlSeguimiento(st.sel);
+    return "https://wa.me/" + tel + "?text=" + encodeURIComponent(msg);
+  }
+  // Mensaje solo con el enlace de seguimiento (botón «📱 Seguimiento»).
+  function linkWaSeguimiento(v, id) {
+    var tel = telefonoWa(v.clienteTelefono);
+    if (!tel || !id) return "";
+    var n = primerNombre(v.clienteNombre), moto = txt(v.motoModelo + " " + (v.motoPlacas || ""));
+    var msg = "Hola" + (n ? " " + n : "") + ", le escribimos de TVS Iztacalco. Aquí puede ver en todo momento cómo va su moto " +
+      moto + " (folio " + v.folio + "): " + urlSeguimiento(id);
+    return "https://wa.me/" + tel + "?text=" + encodeURIComponent(msg);
   }
 
   // ---------------- etiqueta QR ----------------
   function urlOrden(folio) {
     return location.origin + location.pathname + location.search + "#taller/" + encodeURIComponent(folio);
+  }
+  // Página pública para el cliente (seguimiento.html). Lleva el id interno de la
+  // orden, que no se puede adivinar; el folio solo no abre nada.
+  function urlSeguimiento(id) {
+    try { return new URL("seguimiento.html#" + id, location.href).href; }
+    catch (e) { return location.origin + location.pathname.replace(/[^/]*$/, "") + "seguimiento.html#" + id; }
   }
   function svgQR(texto) {
     if (typeof window.qrcode !== "function") return "";
@@ -466,21 +488,35 @@
     q.make();
     return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
   }
-  function imprimirEtiqueta(v) {
+  function imprimirEtiqueta(v, id) {
     var svg = svgQR(urlOrden(v.folio));
+    var svgCli = id ? svgQR(urlSeguimiento(id)) : "";
     if (!svg) { aviso("Recarga la página (falta qrcode-generator.js)", "error"); return; }
     var viejo = document.getElementById("tvtj-etq");
     if (viejo) viejo.remove();
     var d = document.createElement("div");
     d.id = "tvtj-etq";
-    d.innerHTML =
+    d.innerHTML = '<div class="tvtj-etq-par">' +
       '<div class="tvtj-etq-box">' +
+        (svgCli ? '<div class="tvtj-etq-tag">Para la llave · taller</div>' : "") +
         '<div class="tvtj-etq-folio">' + esc(v.folio) + "</div>" +
         '<div class="tvtj-etq-qr">' + svg + "</div>" +
         '<div class="tvtj-etq-moto">' + esc(v.motoModelo) + " · " + esc(v.motoPlacas || "sin placas") + "</div>" +
         '<div class="tvtj-etq-cli">' + esc(v.clienteNombre) + "</div>" +
         '<div class="tvtj-etq-prom">Promesa: ' + esc(fechaDia(v.fechaPromesa)) + "</div>" +
         '<div class="tvtj-etq-pie">Escanea con el celular para abrir la orden</div>' +
+      "</div>" +
+      (svgCli ?
+        '<div class="tvtj-etq-corte" aria-hidden="true">✂</div>' +
+        '<div class="tvtj-etq-box">' +
+          '<div class="tvtj-etq-tag">Para el cliente</div>' +
+          '<div class="tvtj-etq-titulo">Sigue tu moto</div>' +
+          '<div class="tvtj-etq-qr">' + svgCli + "</div>" +
+          '<div class="tvtj-etq-moto">' + esc(v.motoModelo) + " · " + esc(v.motoPlacas || "sin placas") + "</div>" +
+          "<div>Folio <b>" + esc(v.folio) + "</b></div>" +
+          '<div class="tvtj-etq-prom">Entrega estimada: ' + esc(fechaDia(v.fechaPromesa)) + "</div>" +
+          '<div class="tvtj-etq-pie">Escanea con la cámara de tu celular para ver en qué paso va tu servicio. · TVS Iztacalco</div>' +
+        "</div>" : "") +
       "</div>";
     document.body.appendChild(d);
     document.body.classList.add("tvtj-imprimiendo");
@@ -854,6 +890,7 @@
     h += '<div class="tvtj-acc">' +
       (v.estado !== "Entregado" && !al ? '<button class="tvtj-btn2 tvtj-btn-rojo" data-a="falta">⚠ Me falta algo</button>' : "") +
       '<button class="tvtj-btn2" data-a="etiqueta">🏷 Etiqueta QR</button>' +
+      '<button class="tvtj-btn2" data-a="seguimiento">📱 Seguimiento cliente</button>' +
       (st.dirty ? '<button class="tvtj-btn2" data-a="guardar">💾 Guardar avance</button>' : "") +
       "</div>";
     h += htmlBitacora(v);
@@ -876,6 +913,21 @@
         (m.destino === "cliente" ? '<div class="tvtj-dim tvtj-legal">El cliente acepta las condiciones de la hoja de deslinde de TVS Iztacalco sobre el estado en que deja la moto.</div>' : "") +
         '<canvas class="tvtj-firma-canvas" width="900" height="300"></canvas>' +
         '<div class="tvtj-modal-b"><button class="tvtj-btn2" data-a="modal-cerrar">Cancelar</button><button class="tvtj-btn2" data-a="firma-limpiar">Borrar</button><button class="tvtj-go" data-a="firma-guardar">Guardar firma</button></div></div></div>';
+    }
+    if (m.tipo === "seguimiento") {
+      var u = urlSeguimiento(st.sel), qr = svgQR(u), v = st.work || {}, waS = linkWaSeguimiento(v, st.sel);
+      return '<div class="tvtj-modal"><div class="tvtj-modal-c"><div class="tvtj-title">📱 Seguimiento para el cliente</div>' +
+        '<div class="tvtj-dim">Que el cliente escanee este código con la cámara de su celular. Verá en qué paso va su moto y la fecha estimada de entrega, sin contraseña.</div>' +
+        (qr ? '<div class="tvtj-qr-cli">' + qr + "</div>" : "") +
+        '<input class="tvtj-input tvtj-link-cli" readonly value="' + esc(u) + '" aria-label="Enlace de seguimiento">' +
+        '<div class="tvtj-seg-cli-b">' +
+          '<button class="tvtj-btn2" data-a="seg-copiar">📋 Copiar enlace</button>' +
+          (waS ? '<a class="tvtj-btn2 tvtj-wa" href="' + esc(waS) + '" target="_blank" rel="noopener">💬 Enviar por WhatsApp</a>'
+            : '<span class="tvtj-dim">Sin teléfono válido del cliente para WhatsApp.</span>') +
+          '<a class="tvtj-btn2" href="' + esc(u) + '" target="_blank" rel="noopener">👁 Ver como cliente</a>' +
+          '<button class="tvtj-btn2" data-a="etiqueta">🖨 Imprimir talón</button>' +
+        "</div>" +
+        '<div class="tvtj-modal-b"><button class="tvtj-btn2" data-a="modal-cerrar">Cerrar</button></div></div></div>';
     }
     if (m.tipo === "regresar") {
       return '<div class="tvtj-modal"><div class="tvtj-modal-c"><div class="tvtj-title">↩ ¿Qué no pasó calidad?</div>' +
@@ -1054,8 +1106,23 @@
       case "firma": abrirFirma(b.getAttribute("data-d")); break;
       case "firma-limpiar": abrirFirma(st.modal.destino); break;
       case "firma-guardar": await guardarFirma(); break;
-      case "etiqueta": imprimirEtiqueta(st.work); break;
+      case "etiqueta": imprimirEtiqueta(st.work, st.sel); break;
+      case "seguimiento": st.modal = { tipo: "seguimiento" }; pintar(); break;
+      case "seg-copiar": copiarSeguimiento(); break;
     }
+  }
+
+  function copiarSeguimiento() {
+    var u = urlSeguimiento(st.sel);
+    function viejo() {
+      var i = st.el.querySelector(".tvtj-link-cli");
+      if (!i) return false;
+      i.focus(); i.select();
+      try { return document.execCommand("copy"); } catch (e) { return false; }
+    }
+    var p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(u) : Promise.reject();
+    p.then(function () { aviso("Enlace copiado. Pégalo en WhatsApp o donde quieras.", "ok"); })
+      .catch(function () { var ok = viejo(); aviso(ok ? "Enlace copiado." : "Selecciona el enlace y cópialo.", ok ? "ok" : "info"); });
   }
 
   function alTecla(e) {
@@ -1264,6 +1331,10 @@
       "#tvtj .tvtj-modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;padding:12px;z-index:2}",
       "#tvtj .tvtj-modal-c{width:100%;max-width:640px;background:#15161a;border:1px solid #3f3f46;border-radius:18px;padding:16px}",
       "#tvtj .tvtj-modal-b{display:flex;gap:8px;margin-top:12px}",
+      "#tvtj .tvtj-qr-cli{width:220px;max-width:70vw;margin:12px auto;background:#fff;border-radius:14px;padding:10px}#tvtj .tvtj-qr-cli svg{display:block;width:100%;height:auto}",
+      "#tvtj .tvtj-link-cli{width:100%;font-size:13px;color:#a1a1aa}",
+      "#tvtj .tvtj-seg-cli-b{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}",
+      "@media (max-width:520px){#tvtj .tvtj-seg-cli-b{grid-template-columns:1fr}}",
       "#tvtj .tvtj-modal-b .tvtj-go{flex:2;min-height:50px;font-size:16px}#tvtj .tvtj-modal-b .tvtj-btn2{flex:1}",
       "#tvtj .tvtj-legal{margin:6px 0 10px}",
       "#tvtj .tvtj-firma-canvas{width:100%;height:auto;aspect-ratio:3/1;background:#fff;border-radius:12px;touch-action:none;display:block}",
@@ -1279,7 +1350,10 @@
       "@media print{body.tvtj-imprimiendo>*:not(#tvtj-etq){display:none!important}body.tvtj-imprimiendo #tvtj-etq{display:block!important}" +
         "#tvtj-etq .tvtj-etq-box{width:7cm;border:1px dashed #000;padding:.4cm;font:12px/1.3 system-ui,sans-serif;color:#000;text-align:center}" +
         "#tvtj-etq .tvtj-etq-folio{font:800 20px ui-monospace,monospace}#tvtj-etq .tvtj-etq-qr{width:4.5cm;margin:.2cm auto}" +
-        "#tvtj-etq .tvtj-etq-moto{font-weight:700}#tvtj-etq .tvtj-etq-pie{font-size:9px;margin-top:.2cm}}"
+        "#tvtj-etq .tvtj-etq-moto{font-weight:700}#tvtj-etq .tvtj-etq-pie{font-size:9px;margin-top:.2cm}" +
+        "#tvtj-etq .tvtj-etq-par{display:flex;align-items:stretch}#tvtj-etq .tvtj-etq-corte{display:flex;align-items:center;padding:0 .25cm;font-size:14px}" +
+        "#tvtj-etq .tvtj-etq-tag{font-size:8px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:.1cm}" +
+        "#tvtj-etq .tvtj-etq-titulo{font-size:16px;font-weight:800}#tvtj-etq .tvtj-etq-box{break-inside:avoid}}"
     ].join("\n");
     document.head.appendChild(s);
   }

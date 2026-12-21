@@ -137,6 +137,28 @@ están en servicio contra el límite (ej. `3 / 5`).
 `cupo-taller.sql` y pulsa **Run**. Así solo un Administrador puede cambiar el límite aunque lo intente por
 fuera de la pantalla.
 
+## 7. Seguimiento para el cliente (QR)
+El cliente ve desde su celular en qué paso va su moto, sin contraseña: recepción, diagnóstico,
+cotización, refacción, reparación, lista y entregada, con fechas y la entrega estimada. La página
+se actualiza sola cada minuto.
+
+**Activarlo (una sola vez):** Supabase → **SQL Editor** → **New query**, pega todo `seguimiento.sql`
+y pulsa **Run**. Mientras no se ejecute, la página dice «Seguimiento aún no activado».
+
+**Cómo le llega al cliente:**
+- Al imprimir la **🏷 Etiqueta QR** en Modo Taller sale también un talón **«Sigue tu moto»** para el
+  cliente (la etiqueta de la llave sigue igual).
+- Botón **📱 Seguimiento cliente** en la orden: QR en pantalla para que lo escanee ahí mismo, copiar
+  enlace, enviarlo por WhatsApp, verlo como cliente o imprimir el talón.
+- Los mensajes de WhatsApp de Modo Taller (cotización, esperando pieza, lista) ya llevan el enlace.
+
+**Qué ve el cliente:** folio, su primer nombre, moto, placas, tipo de servicio, estado y fechas.
+Nunca teléfono, correo, VIN, precios, fotos, firmas ni notas internas. El enlace lleva un código
+aleatorio de la orden que no se puede adivinar (el folio solo no abre nada).
+
+**Contacto (opcional):** en `config.js` llena `AGENCIA_WHATSAPP` y/o `AGENCIA_TELEFONO` para que el
+cliente vea los botones «Escribir al taller por WhatsApp» y «Llamar al taller».
+
 ## Usuarios
 El acceso usa **Supabase Auth**: cada persona entra con su **correo y contraseña**. Las contraseñas las
 guarda Supabase cifradas (hash); la página nunca las ve ni las guarda.
@@ -195,6 +217,8 @@ para que nadie pueda crearse una cuenta por su cuenta.
 - `cambiar-contrasena.js` – ventana «Cambiar mi contraseña» para que cada usuario cambie la suya
 - `cupo-taller.js` – cupo del taller: límite de motos en agencia (lo cambia solo el Administrador)
 - `cupo-taller.sql` – candado opcional para que solo el Administrador cambie el límite en la base de datos
+- `seguimiento.html` – página pública de seguimiento para el cliente (se abre con el QR o el enlace)
+- `seguimiento.sql` – función `tvs_seguimiento()` que da solo los datos de seguimiento (ejecutar una vez en Supabase)
 - `qrcode-generator.js` – librería MIT para dibujar el QR de la etiqueta
 - `supabase/functions/whatsapp-ia/index.ts` – función segura que llama a la IA de Meta
 - `plantilla_refacciones.csv` – plantilla para importar inventario
