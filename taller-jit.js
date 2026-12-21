@@ -652,7 +652,7 @@
       var v = r.value || {}, t = tl(v), s = semaforo(v), al = t.alerta && t.alerta.activa;
       return '<button class="tvtj-card' + (al ? " tvtj-card-alerta" : "") + '" data-a="abrir" data-id="' + esc(r.id) + '">' +
         '<div class="tvtj-card-top"><span class="tvtj-mono">' + esc(v.folio) + '</span><span class="tvtj-pill tvtj-e-' + ESTADOS.indexOf(v.estado) + '">' + esc(v.estado) + "</span></div>" +
-        '<div class="tvtj-card-moto">' + esc(v.motoModelo) + ' <span class="tvtj-dim">' + esc(v.motoPlacas || "") + "</span></div>" +
+        '<div class="tvtj-card-moto">' + esc(v.motoModelo) + ' <span class="tvtj-dim">' + esc([v.motoColor, v.motoPlacas].filter(Boolean).join(" · ")) + "</span></div>" +
         '<div class="tvtj-dim">' + esc(v.clienteNombre) + " · " + esc(v.tipoServicio || "") + "</div>" +
         '<div class="tvtj-card-pie"><span class="tvtj-sem tvtj-sem-' + s.c + '">' + esc(s.t) + "</span>" +
         "<span>" + (t.tecnico ? "🔧 " + esc(t.tecnico.nombre) : '<span class="tvtj-dim">Sin técnico</span>') + "</span></div>" +
@@ -872,7 +872,7 @@
     if (!rec) return '<div class="tvtj-vacio">No se encontró la orden.</div>';
     var v = st.work, t = tl(v), s = semaforo(v), al = t.alerta && t.alerta.activa;
     var h = '<div class="tvtj-head"><button class="tvtj-back" data-a="volver">← Lista</button>' +
-      '<div class="tvtj-head-c"><div class="tvtj-title tvtj-mono">' + esc(v.folio) + '</div><div class="tvtj-dim">' + esc(v.motoModelo) + " · " + esc(v.motoPlacas || "sin placas") + "</div></div>" +
+      '<div class="tvtj-head-c"><div class="tvtj-title tvtj-mono">' + esc(v.folio) + '</div><div class="tvtj-dim">' + esc(v.motoModelo) + (v.motoColor ? " · " + esc(v.motoColor) : "") + " · " + esc(v.motoPlacas || "sin placas") + "</div></div>" +
       '<button class="tvtj-x" data-a="cerrar" aria-label="Cerrar">×</button></div>';
     h += htmlProgreso(v);
     if (al) {
